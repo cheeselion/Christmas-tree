@@ -1,1 +1,727 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Particle Christmas · 手势互动</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090a0e;color:#f5f1df;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  #app{height:100dvh;display:flex;flex-direction:column;background:#090a0e}
+  .main-stage{flex:1;min-height:0;display:flex;flex-direction:row;width:100%}
+  .camera-panel{width:36%;min-width:280px;max-width:440px;height:100%;position:relative;overflow:hidden;border-right:1px solid rgba(255,255,255,.08);background:radial-gradient(ellipse at 50% 35%,#403b35,#191817 72%)}
+  #video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block;opacity:.92}
+  #hand-canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);pointer-events:none}
+  .camera-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.14),transparent 45%,rgba(0,0,0,.28));pointer-events:none}
+  .topbar{position:absolute;left:16px;right:16px;top:16px;display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none}
+  .brand{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#f2e8cf;text-shadow:0 1px 8px #000}
+  .status{font-size:11px;color:#e8dfc9;background:rgba(12,13,16,.55);border:1px solid rgba(255,255,255,.13);border-radius:30px;padding:7px 11px;backdrop-filter:blur(10px)}
+  .camera-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#d7cbb3;text-align:center;padding:24px}
+  .camera-placeholder strong{font-size:14px;font-weight:500}
+  .camera-placeholder span{font-size:11px;color:#a99f8f;max-width:265px;line-height:1.65}
+  .tree-panel{position:relative;flex:1;min-width:0;height:100%;background:radial-gradient(ellipse at 50% 62%,#15191a 0%,#0b0c10 54%,#08090d 100%);overflow:hidden}
+  #tree-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .tree-vignette{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.15),transparent 25%,transparent 80%,rgba(0,0,0,.32))}
+  .tree-label{position:absolute;left:20px;top:18px;font-size:10px;letter-spacing:.25em;color:rgba(221,213,190,.62);text-transform:uppercase}
+  .hint{position:absolute;right:18px;top:16px;text-align:right;color:rgba(224,216,196,.65);font-size:10px;line-height:1.85;letter-spacing:.04em}
+  .hint span.active{color:#ffe08c;font-weight:600}
+  .bottom-bar{height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 18px;background:#08090c;border-top:1px solid rgba(255,255,255,.07);gap:12px}
+  .message{font-size:12px;color:#b8b2a6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .actions{display:flex;align-items:center;gap:10px;flex:none}
+  button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#eee8d9;border-radius:999px;padding:9px 14px;font-size:11px;cursor:pointer;transition:.2s}
+  button:hover{background:rgba(255,255,255,.13)}
+  button.primary{background:#d9b66c;color:#17130b;border-color:#d9b66c;font-weight:650}
+  .gesture-pill{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);border:1px solid rgba(231,216,176,.22);background:rgba(8,9,12,.66);backdrop-filter:blur(12px);padding:8px 15px;border-radius:30px;font-size:11px;letter-spacing:.06em;color:#e8d7a6;white-space:nowrap}
+  @media(max-width:720px){
+    .main-stage{flex-direction:column}
+    .camera-panel{width:100%;min-width:0;max-width:none;height:34%;min-height:170px;border-right:none;border-bottom:1px solid rgba(255,255,255,.08)}
+    .bottom-bar{height:60px;padding:0 12px}
+    .message{max-width:40vw;font-size:10px}
+    button{padding:8px 10px;font-size:10px}
+    .hint{font-size:9px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="main-stage">
+    <section class="camera-panel">
+      <video id="video" playsinline muted></video>
+      <canvas id="hand-canvas"></canvas>
+      <div class="camera-placeholder" id="camera-placeholder">
+        <strong>让你的双手成为魔法</strong>
+        <span>开启摄像头后按 5 步手势慢慢点亮圣诞树；也可按键盘 1-5 逐步体验，0 重置。</span>
+      </div>
+      <div class="camera-shade"></div>
+      <div class="topbar"><div class="brand">✦ PARTICLE CHRISTMAS</div><div class="status" id="camera-status">CAMERA OFFLINE</div></div>
+    </section>
+    <section class="tree-panel">
+      <canvas id="tree-canvas"></canvas>
+      <div class="tree-vignette"></div>
+      <div class="tree-label">A LITTLE CHRISTMAS MAGIC</div>
+      <div class="hint" id="step-hint">
+        <span id="h1">1. 旋转手指 · 树身逐圈生长</span><br>
+        <span id="h2">2. 打响指 · 点亮顶端星星</span><br>
+        <span id="h3">3. 旋转手指 · 花圈逐圈缠绕</span><br>
+        <span id="h4">4. 张开手掌 · 绽放树上挂饰</span><br>
+        <span id="h5">5. 手指轻点 · 变出树下礼物</span>
+      </div>
+      <div class="gesture-pill" id="gesture-label">第 1 步 · 旋转手指召唤圣诞树（0%）</div>
+    </section>
+  </div>
+  <footer class="bottom-bar">
+    <div class="message" id="message">伸出食指在空中画圈，圣诞树会一圈一圈生长出来</div>
+    <div class="actions">
+      <button id="sound-btn">音效：开</button>
+      <button id="reset-btn">重置流程</button>
+      <button class="primary" id="camera-btn">开启摄像头</button>
+    </div>
+  </footer>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script>
+(() => {
+  const treeCanvas=document.getElementById('tree-canvas');
+  const video=document.getElementById('video');
+  const handCanvas=document.getElementById('hand-canvas');
+  const handCtx=handCanvas.getContext('2d');
+  const statusEl=document.getElementById('camera-status');
+  const gestureEl=document.getElementById('gesture-label');
+  const messageEl=document.getElementById('message');
+  const placeholder=document.getElementById('camera-placeholder');
+  const cameraBtn=document.getElementById('camera-btn');
+  const soundBtn=document.getElementById('sound-btn');
+  let camera=null, hands=null, cameraOn=false;
 
+  // ==================== Web Audio API 魔法音效合成器 ====================
+  let audioCtx = null;
+  let soundEnabled = true;
+  let lastChimeTime = 0;
+
+  function ensureAudio() {
+    if (!soundEnabled) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration = 0.45, type = 'sine', gainVal = 0.08, delay = 0) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  // 1 & 3. 旋转颗粒生长风铃音（随进度音高上升）
+  function playSpiralSparkle(progress) {
+    const now = performance.now();
+    if (now - lastChimeTime < 135) return;
+    lastChimeTime = now;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
+    const idx = Math.min(scale.length - 1, Math.floor(progress * scale.length));
+    playTone(scale[idx], 0.32, 'sine', 0.055, 0);
+    playTone(scale[idx] * 1.5, 0.25, 'triangle', 0.025, 0.03);
+  }
+
+  // 2. 打响指音效（清脆脉冲 + 顶星竖琴滑音）
+  function playSnapStarSound() {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    // 清脆响指噪声脉冲
+    const bufferSize = ctx.sampleRate * 0.06;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.012));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2100;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.28, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start();
+
+    // 顶星亮起五声音阶琶音
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      playTone(f, 0.65, 'sine', 0.07, 0.05 + i * 0.055);
+    });
+  }
+
+  // 4. 张开手掌挂饰绽放铃音
+  function playOrnamentsBloomSound() {
+    const notes = [587.33, 739.99, 880.00, 1174.66, 1479.98, 1760.00];
+    notes.forEach((f, i) => {
+      playTone(f, 0.55, 'triangle', 0.065, i * 0.065);
+    });
+  }
+
+  // 5. 手指轻点放置礼物音效
+  function playGiftDropSound(count) {
+    const chord = [523.25, 659.25, 783.99, 1046.50];
+    const base = chord[(count - 1) % chord.length];
+    playTone(base, 0.35, 'triangle', 0.09, 0);
+    playTone(base * 1.25, 0.4, 'sine', 0.06, 0.06);
+  }
+
+  // 全部完成终章和弦
+  function playFinaleSound() {
+    [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51, 1567.98].forEach((f, i) => {
+      playTone(f, 1.1, 'sine', 0.075, i * 0.08);
+    });
+  }
+
+  soundBtn.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    soundBtn.textContent = soundEnabled ? '音效：开' : '音效：关';
+    if (soundEnabled) playTone(880, 0.25, 'sine', 0.06);
+  });
+
+  // ==================== 五阶段状态机 ====================
+  // stage 0: 旋转手指 -> 圣诞树逐圈生成 (targetTreeProgress 0..1)
+  // stage 1: 打响指 -> 顶端星星点亮
+  // stage 2: 旋转手指 -> 花圈逐圈缠绕 (targetGarlandProgress 0..1)
+  // stage 3: 张开手掌 -> 树上小挂饰显现
+  // stage 4: 手指轻点 -> 树下礼物逐个出现 (giftCount 0..4)
+  // stage 5: 全部完成
+  let stage = 0;
+  let treeProgress = 0, targetTreeProgress = 0;
+  let starProgress = 0, targetStarProgress = 0;
+  let garlandProgress = 0, targetGarlandProgress = 0;
+  let ornamentProgress = 0, targetOrnamentProgress = 0;
+  let giftCount = 0;
+  const TOTAL_GIFTS = 4;
+
+  // 手势状态与防抖变量
+  let treeSpinRadians = 0;
+  let garlandSpinRadians = 0;
+  let prevSpinAngle = null;
+  let snapPrimed = false;       // 打响指前置捏合状态
+  let snapPrimeTime = 0;
+  let openHoldFrames = 0;       // 张开手掌防抖帧数
+  let prevTipY = null;          // 手指轻点垂直速度追踪
+  let tapCooldown = 0;
+  let rotationTarget = 0, rotationY = 0;
+
+  function highlightHint(stepNum) {
+    for (let i = 1; i <= 5; i++) {
+      const el = document.getElementById('h' + i);
+      if (el) el.classList.toggle('active', i === stepNum);
+    }
+  }
+
+  function setStage(nextStage) {
+    stage = Math.max(0, Math.min(5, nextStage));
+    prevSpinAngle = null;
+    snapPrimed = false;
+    openHoldFrames = 0;
+
+    if (stage === 0) {
+      treeSpinRadians = 0;
+      garlandSpinRadians = 0;
+      targetTreeProgress = 0;
+      targetStarProgress = 0;
+      targetGarlandProgress = 0;
+      targetOrnamentProgress = 0;
+      giftCount = 0;
+      highlightHint(1);
+      gestureEl.textContent = '第 1 步 · 旋转手指召唤圣诞树（0%）';
+      messageEl.textContent = '伸出食指在镜头前慢慢画圈，圣诞树会一圈一圈长出来';
+    } else if (stage === 1) {
+      targetTreeProgress = 1;
+      targetStarProgress = 0;
+      targetGarlandProgress = 0;
+      targetOrnamentProgress = 0;
+      giftCount = 0;
+      highlightHint(2);
+      gestureEl.textContent = '第 2 步 · 打个响指点亮顶端星星';
+      messageEl.textContent = '树身已凝聚完成！拇指与中指捏合再快速弹开打个响指吧';
+    } else if (stage === 2) {
+      targetTreeProgress = 1;
+      targetStarProgress = 1;
+      garlandSpinRadians = 0;
+      targetGarlandProgress = 0;
+      targetOrnamentProgress = 0;
+      giftCount = 0;
+      highlightHint(3);
+      gestureEl.textContent = '第 3 步 · 旋转手指缠绕花圈（0%）';
+      messageEl.textContent = '顶端星星已点亮！再次旋转手指，让金色花圈一圈圈绕上树身';
+    } else if (stage === 3) {
+      targetTreeProgress = 1;
+      targetStarProgress = 1;
+      targetGarlandProgress = 1;
+      targetOrnamentProgress = 0;
+      giftCount = 0;
+      highlightHint(4);
+      gestureEl.textContent = '第 4 步 · 张开手掌绽放小挂饰';
+      messageEl.textContent = '花圈已缠绕好！向镜头完全张开五指，点亮树上的彩色挂饰';
+    } else if (stage === 4) {
+      targetTreeProgress = 1;
+      targetStarProgress = 1;
+      targetGarlandProgress = 1;
+      targetOrnamentProgress = 1;
+      giftCount = 0;
+      highlightHint(5);
+      gestureEl.textContent = `第 5 步 · 手指轻点变出树下礼物（0/${TOTAL_GIFTS}）`;
+      messageEl.textContent = '挂饰已就位！用食指在空中轻点 4 下，把礼物一个个放到树下';
+    } else if (stage === 5) {
+      targetTreeProgress = 1;
+      targetStarProgress = 1;
+      targetGarlandProgress = 1;
+      targetOrnamentProgress = 1;
+      giftCount = TOTAL_GIFTS;
+      highlightHint(0);
+      gestureEl.textContent = '✦ 圣诞树已完整点亮 · MERRY CHRISTMAS';
+      messageEl.textContent = '树身、顶星、花圈、挂饰与树下礼物已全部绽放！';
+      playFinaleSound();
+    }
+  }
+
+  // ==================== Three.js 3D 场景 ====================
+  const scene=new THREE.Scene();
+  scene.fog=new THREE.FogExp2(0x090a0e,.035);
+  const camera3d=new THREE.PerspectiveCamera(42,1,.1,100);
+  camera3d.position.set(0,2.6,11.6);
+  const renderer=new THREE.WebGLRenderer({canvas:treeCanvas,alpha:true,antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setClearColor(0x000000,0);
+  const group=new THREE.Group(); scene.add(group);
+  const ambient=new THREE.AmbientLight(0xffffff,.85);scene.add(ambient);
+  const pointLight=new THREE.PointLight(0xd9c58b,2.2,18);pointLight.position.set(2,4,5);scene.add(pointLight);
+
+  // 1. 圣诞树主体粒子（按高度 + 螺旋顺序排序，实现一圈一圈生长）
+  const COUNT=5400;
+  const rawParticles=[];
+  const palette=[new THREE.Color('#b8e3c8'),new THREE.Color('#79c99a'),new THREE.Color('#e2d6ad'),new THREE.Color('#3d9970'),new THREE.Color('#d4b46b')];
+  for(let i=0;i<COUNT;i++){
+    const t=Math.random();
+    const y=.15+t*5.65;
+    const radius=(1-t)*1.92+.035;
+    const angle=Math.random()*Math.PI*2;
+    const r=radius*(.46+Math.random()*.64);
+    const c=palette[Math.random()<.74?Math.floor(Math.random()*3):3+Math.floor(Math.random()*2)];
+    // orderKey 结合高度 t 与螺旋圈角，让生长呈现明显的“一圈一圈往上爬”效果
+    const spiralTurns = t * 9.0 + (angle / (Math.PI * 2));
+    rawParticles.push({
+      bx: Math.cos(angle)*r,
+      by: y,
+      bz: Math.sin(angle)*r*.75,
+      c,
+      order: spiralTurns
+    });
+  }
+  rawParticles.sort((a,b) => a.order - b.order);
+
+  const positions=new Float32Array(COUNT*3), base=new Float32Array(COUNT*3), scatterSeed=new Float32Array(COUNT*3), colors=new Float32Array(COUNT*3);
+  for(let i=0;i<COUNT;i++){
+    const p=rawParticles[i];
+    const idx=i*3;
+    base[idx]=p.bx; base[idx+1]=p.by; base[idx+2]=p.bz;
+    const a2=Math.random()*Math.PI*2;
+    const rad2=2.4+Math.random()*3.2;
+    scatterSeed[idx]=Math.cos(a2)*rad2;
+    scatterSeed[idx+1]=(Math.random()-.15)*5.6;
+    scatterSeed[idx+2]=Math.sin(a2)*rad2;
+    positions[idx]=scatterSeed[idx];
+    positions[idx+1]=scatterSeed[idx+1];
+    positions[idx+2]=scatterSeed[idx+2];
+    colors[idx]=p.c.r; colors[idx+1]=p.c.g; colors[idx+2]=p.c.b;
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(positions,3));
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  const mat=new THREE.PointsMaterial({size:.046,vertexColors:true,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
+  const tree=new THREE.Points(geo,mat);group.add(tree);
+
+  // 2. 顶端星星（打响指点亮）
+  const starGroup=new THREE.Group();starGroup.position.set(0,6.05,0);starGroup.scale.setScalar(.001);starGroup.visible=false;group.add(starGroup);
+  const starShape=new THREE.Shape();
+  for(let i=0;i<10;i++){const a=Math.PI/2+i*Math.PI/5;const r=i%2===0?.30:.13;const x=Math.cos(a)*r,y=Math.sin(a)*r;i===0?starShape.moveTo(x,y):starShape.lineTo(x,y)}starShape.closePath();
+  const starGeo=new THREE.ShapeGeometry(starShape);
+  const starMat=new THREE.MeshBasicMaterial({color:0xffe5a0,side:THREE.DoubleSide,transparent:true,opacity:0});
+  const starMesh=new THREE.Mesh(starGeo,starMat);starGroup.add(starMesh);
+  const starLight=new THREE.PointLight(0xffd77b,0,3.5);starGroup.add(starLight);
+  const starHalo=new THREE.Mesh(new THREE.SphereGeometry(.08,12,12),new THREE.MeshBasicMaterial({color:0xfff0bd,transparent:true,opacity:0}));starGroup.add(starHalo);
+
+  // 3. 螺旋花圈光带（跟随手指旋转一圈一圈出现）
+  const GARLAND_COUNT=1200;
+  const garlandPos=new Float32Array(GARLAND_COUNT*3), garlandTarget=new Float32Array(GARLAND_COUNT*3), garlandStart=new Float32Array(GARLAND_COUNT*3), garlandCol=new Float32Array(GARLAND_COUNT*3);
+  const garlandPalette=[new THREE.Color('#ffe296'),new THREE.Color('#f7b963'),new THREE.Color('#fff5d6')];
+  for(let i=0;i<GARLAND_COUNT;i++){
+    const u=i/GARLAND_COUNT; // 严格从底部 0 到顶部 1 排列
+    const y=.22+u*5.45;
+    const turns=6.5;
+    const theta=u*Math.PI*2*turns;
+    const r=((1-u)*1.94+.07)*1.04;
+    const idx=i*3;
+    garlandTarget[idx]=Math.cos(theta)*r;
+    garlandTarget[idx+1]=y;
+    garlandTarget[idx+2]=Math.sin(theta)*r*.77;
+
+    garlandStart[idx]=garlandTarget[idx]*1.75;
+    garlandStart[idx+1]=garlandTarget[idx+1]-.35;
+    garlandStart[idx+2]=garlandTarget[idx+2]*1.75;
+
+    garlandPos[idx]=garlandStart[idx];
+    garlandPos[idx+1]=garlandStart[idx+1];
+    garlandPos[idx+2]=garlandStart[idx+2];
+
+    const gc=garlandPalette[i%garlandPalette.length];
+    garlandCol[idx]=gc.r;garlandCol[idx+1]=gc.g;garlandCol[idx+2]=gc.b;
+  }
+  const garlandGeo=new THREE.BufferGeometry();
+  garlandGeo.setAttribute('position',new THREE.BufferAttribute(garlandPos,3));
+  garlandGeo.setAttribute('color',new THREE.BufferAttribute(garlandCol,3));
+  const garlandMat=new THREE.PointsMaterial({size:.058,vertexColors:true,transparent:true,opacity:.92,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
+  const garlandPoints=new THREE.Points(garlandGeo,garlandMat);
+  garlandPoints.visible=false;
+  group.add(garlandPoints);
+
+  // 4. 树上彩色小挂饰（张开手掌绽放）
+  const ornaments=[];
+  const ornamentColors=[0xe05360,0xb68be8,0xe6c36e,0x6bb6a0,0xf28d6b];
+  for(let i=0;i<36;i++){
+    const t=.12+(i/36)*.78;
+    const y=.16+t*5.5;
+    const a=i*2.39996; // 黄金角分布，错落自然
+    const r=(1-t)*1.9*.93;
+    const targetPos=new THREE.Vector3(Math.cos(a)*r,y,Math.sin(a)*r*.75);
+    const startPos=targetPos.clone().multiplyScalar(1.5).add(new THREE.Vector3(0,.35,0));
+    const mesh=new THREE.Mesh(
+      new THREE.SphereGeometry(.052+Math.random()*.03,12,12),
+      new THREE.MeshBasicMaterial({color:ornamentColors[i%ornamentColors.length],transparent:true,opacity:0})
+    );
+    mesh.position.copy(startPos);
+    mesh.scale.setScalar(.001);
+    mesh.visible=false;
+    mesh.userData={startPos,targetPos,delayRatio:(i/36)*0.55};
+    group.add(mesh);ornaments.push(mesh);
+  }
+
+  // 5. 树下礼物盒（第 5 步手指一点一点出现）
+  const giftBoxes=[];
+  const giftConfigs=[
+    {x:-1.15, z:0.65, w:0.44, h:0.36, d:0.44, box:0xd64b58, ribbon:0xffe299, rot:0.25},
+    {x:1.10,  z:0.58, w:0.48, h:0.42, d:0.46, box:0x3f8f72, ribbon:0xf5c869, rot:-0.3},
+    {x:-0.55, z:1.05, w:0.36, h:0.30, d:0.36, box:0xd9a84e, ribbon:0xfff3d1, rot:0.45},
+    {x:0.52,  z:1.02, w:0.40, h:0.34, d:0.38, box:0x8c6bb8, ribbon:0xffe299, rot:-0.18}
+  ];
+  giftConfigs.forEach(cfg => {
+    const gift = new THREE.Group();
+    const boxMat = new THREE.MeshStandardMaterial({color:cfg.box, roughness:0.45, metalness:0.15, transparent:true, opacity:0});
+    const ribMat = new THREE.MeshStandardMaterial({color:cfg.ribbon, roughness:0.3, metalness:0.35, transparent:true, opacity:0});
+    const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d), boxMat);
+    const rib1 = new THREE.Mesh(new THREE.BoxGeometry(cfg.w*1.03, cfg.h*1.02, cfg.d*0.18), ribMat);
+    const rib2 = new THREE.Mesh(new THREE.BoxGeometry(cfg.w*0.18, cfg.h*1.02, cfg.d*1.03), ribMat);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(cfg.w*0.16, 0.025, 8, 16), ribMat);
+    bow.position.y = cfg.h * 0.52;
+    bow.rotation.x = Math.PI / 2;
+    gift.add(boxMesh, rib1, rib2, bow);
+    gift.position.set(cfg.x, cfg.h*0.5 - 0.16, cfg.z);
+    gift.rotation.y = cfg.rot;
+    gift.scale.setScalar(0.001);
+    gift.visible = false;
+    gift.userData = {prog: 0, baseY: cfg.h*0.5 - 0.16, mats:[boxMat, ribMat]};
+    group.add(gift);
+    giftBoxes.push(gift);
+  });
+
+  // 背景星辰 & 地面光环
+  const STAR_COUNT=850, starPos=new Float32Array(STAR_COUNT*3);
+  for(let i=0;i<STAR_COUNT;i++){starPos[i*3]=(Math.random()-.5)*17;starPos[i*3+1]=Math.random()*9-1;starPos[i*3+2]=-2-Math.random()*8}
+  const bgGeo=new THREE.BufferGeometry();bgGeo.setAttribute('position',new THREE.BufferAttribute(starPos,3));
+  scene.add(new THREE.Points(bgGeo,new THREE.PointsMaterial({color:0xe9e3d4,size:.018,transparent:true,opacity:.75})));
+
+  const floorCount=1400, floorPos=new Float32Array(floorCount*3);
+  for(let i=0;i<floorCount;i++){const a=Math.random()*Math.PI*2,r=1.8+Math.random()*4.8;floorPos[i*3]=Math.cos(a)*r;floorPos[i*3+1]=-.18+Math.random()*.12;floorPos[i*3+2]=Math.sin(a)*r*.42}
+  const floorGeo=new THREE.BufferGeometry();floorGeo.setAttribute('position',new THREE.BufferAttribute(floorPos,3));
+  scene.add(new THREE.Points(floorGeo,new THREE.PointsMaterial({color:0xbda66d,size:.022,transparent:true,opacity:.6})));
+
+  function resize(){
+    const w=treeCanvas.clientWidth,h=treeCanvas.clientHeight;
+    if(!w||!h)return;
+    renderer.setSize(w,h,false);
+    camera3d.aspect=w/h;
+    camera3d.updateProjectionMatrix();
+    const r=handCanvas.getBoundingClientRect();
+    handCanvas.width=Math.max(1,Math.floor(r.width*devicePixelRatio));
+    handCanvas.height=Math.max(1,Math.floor(r.height*devicePixelRatio));
+    handCtx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  }
+  new ResizeObserver(resize).observe(treeCanvas);
+  new ResizeObserver(resize).observe(handCanvas);
+  resize();
+
+  function animate(){requestAnimationFrame(animate);const time=performance.now()*.001;
+    // 平滑插值，但保留清晰渐进节奏
+    treeProgress += (targetTreeProgress - treeProgress) * 0.1;
+    starProgress += (targetStarProgress - starProgress) * 0.09;
+    garlandProgress += (targetGarlandProgress - garlandProgress) * 0.1;
+    ornamentProgress += (targetOrnamentProgress - ornamentProgress) * 0.08;
+
+    rotationY += (rotationTarget - rotationY) * 0.07;
+    group.rotation.y = rotationY + Math.sin(time * .18) * .04;
+
+    // 1. 圣诞树主体逐圈生长（按排序索引依次汇聚）
+    const p=geo.attributes.position.array;
+    const bandWidth = 0.08; // 螺旋过渡带宽度
+    for(let i=0;i<COUNT;i++){
+      const k=i*3;
+      const ratio = i / COUNT;
+      // localP 为该粒子自身的凝聚度 (0 = 游离微尘, 1 = 归位树身)
+      const localP = Math.max(0, Math.min(1, (treeProgress * (1 + bandWidth) - ratio) / bandWidth));
+      const inv = 1 - localP;
+      const wobble = Math.sin(time*1.5+i*.13)*.01*localP;
+      p[k] = base[k] + (scatterSeed[k]-base[k])*inv + Math.sin(time*0.8+i*.03)*inv*.22;
+      p[k+1] = base[k+1] + (scatterSeed[k+1]-base[k+1])*inv + wobble;
+      p[k+2] = base[k+2] + (scatterSeed[k+2]-base[k+2])*inv;
+    }
+    geo.attributes.position.needsUpdate=true;
+    mat.opacity = 0.12 + treeProgress * (.76 + Math.sin(time*2.1)*.06);
+
+    // 2. 顶端星星
+    starGroup.visible = starProgress > 0.01;
+    starGroup.rotation.z = Math.sin(time*.7)*.12;
+    const starScale = Math.max(0.001, starProgress * (1 + Math.sin(time*2.3)*.07));
+    starGroup.scale.setScalar(starScale);
+    starMat.opacity = starProgress;
+    starHalo.material.opacity = starProgress * 0.9;
+    starLight.intensity = starProgress * 2.6;
+
+    // 3. 花圈光带一圈一圈缠绕上升
+    garlandPoints.visible = garlandProgress > 0.005;
+    if (garlandPoints.visible) {
+      const gp = garlandGeo.attributes.position.array;
+      const gBand = 0.07;
+      for (let i = 0; i < GARLAND_COUNT; i++) {
+        const k = i * 3;
+        const ratio = i / GARLAND_COUNT;
+        const localG = Math.max(0, Math.min(1, (garlandProgress * (1 + gBand) - ratio) / gBand));
+        const invG = 1 - localG;
+        gp[k] = garlandTarget[k] + (garlandStart[k] - garlandTarget[k]) * invG;
+        gp[k+1] = garlandTarget[k+1] + (garlandStart[k+1] - garlandTarget[k+1]) * invG;
+        gp[k+2] = garlandTarget[k+2] + (garlandStart[k+2] - garlandTarget[k+2]) * invG;
+      }
+      garlandGeo.attributes.position.needsUpdate = true;
+      garlandMat.opacity = Math.min(0.95, garlandProgress * 1.4) * (.85 + Math.sin(time*2.6)*.1);
+    }
+
+    // 4. 树上小挂饰逐层绽放
+    ornaments.forEach((o,i)=>{
+      const {startPos, targetPos, delayRatio} = o.userData;
+      const localO = Math.max(0, Math.min(1, (ornamentProgress - delayRatio) / (1 - delayRatio)));
+      o.visible = localO > 0.01;
+      if (!o.visible) return;
+      o.position.lerpVectors(startPos, targetPos, localO);
+      o.material.opacity = localO * (.78 + .22*Math.sin(time*2+i));
+      o.scale.setScalar(Math.max(0.001, localO * (1 + Math.sin(time*2.5+i)*.12)));
+    });
+
+    // 5. 树下礼物逐个落地弹跳出现
+    giftBoxes.forEach((g, idx) => {
+      const targetG = idx < giftCount ? 1 : 0;
+      g.userData.prog += (targetG - g.userData.prog) * 0.14;
+      const pVal = g.userData.prog;
+      g.visible = pVal > 0.01;
+      if (!g.visible) return;
+      g.scale.setScalar(Math.max(0.001, pVal));
+      g.position.y = g.userData.baseY + (1 - pVal) * 0.65;
+      g.userData.mats.forEach(m => m.opacity = pVal);
+    });
+
+    renderer.render(scene,camera3d);
+  }animate();
+
+  // ==================== MediaPipe 手势识别（降敏 + 五步判定） ====================
+  const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+  function drawHands(landmarks){const w=handCanvas.clientWidth,h=handCanvas.clientHeight;handCtx.clearRect(0,0,w,h);if(!landmarks)return;
+    handCtx.lineWidth=2;handCtx.strokeStyle='rgba(255,239,190,.9)';handCtx.shadowColor='#f5d994';handCtx.shadowBlur=8;
+    connections.forEach(([a,b])=>{handCtx.beginPath();handCtx.moveTo(landmarks[a].x*w,landmarks[a].y*h);handCtx.lineTo(landmarks[b].x*w,landmarks[b].y*h);handCtx.stroke()});
+    landmarks.forEach((p,i)=>{handCtx.beginPath();handCtx.arc(p.x*w,p.y*h,i===4||i===8?4.5:2.5,0,Math.PI*2);handCtx.fillStyle='#fff0c5';handCtx.fill()});handCtx.shadowBlur=0;
+  }
+  function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+  function angleDelta(curr, prev) {
+    let d = curr - prev;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  function addOneGift() {
+    if (stage !== 4) return;
+    giftCount = Math.min(TOTAL_GIFTS, giftCount + 1);
+    playGiftDropSound(giftCount);
+    if (giftCount < TOTAL_GIFTS) {
+      gestureEl.textContent = `第 5 步 · 手指轻点变出树下礼物（${giftCount}/${TOTAL_GIFTS}）`;
+      messageEl.textContent = `已放好 ${giftCount} 个礼物，继续轻点手指变出下一个！`;
+    } else {
+      setStage(5);
+    }
+  }
+
+  function onResults(results){
+    const lm=results.multiHandLandmarks&&results.multiHandLandmarks[0];
+    drawHands(lm);
+    if(!lm){
+      prevSpinAngle = null;
+      prevTipY = null;
+      return;
+    }
+
+    const palmScale = Math.max(0.05, distance(lm[0], lm[9]));
+    const tips=[8,12,16,20], bases=[5,9,13,17];
+    const extended=tips.filter((tip,i)=>distance(lm[tip],lm[0])>distance(lm[bases[i]],lm[0])*1.25).length;
+
+    // 轻微视角跟随
+    rotationTarget = (.5 - lm[9].x) * 1.15;
+
+    // 第 1 步 & 第 3 步：旋转手指（需要转满 3 圈 = 6π，过滤微小抖动）
+    if (stage === 0 || stage === 2) {
+      const cx = (lm[0].x + lm[9].x) * 0.5;
+      const cy = (lm[0].y + lm[9].y) * 0.5;
+      const tipDist = distance(lm[8], {x: cx, y: cy});
+      // 只有食指伸出且离掌心有一定半径时才计入旋转
+      if (tipDist > palmScale * 0.55) {
+        const ang = Math.atan2(lm[8].y - cy, lm[8].x - cx);
+        if (prevSpinAngle !== null) {
+          const d = Math.abs(angleDelta(ang, prevSpinAngle));
+          // 过滤低于 0.035 rad 的手抖，限制单帧最大跳变防误判
+          if (d > 0.035 && d < 0.85) {
+            const REQUIRED_RADIANS = Math.PI * 6.0; // 转满 3 整圈
+            if (stage === 0) {
+              treeSpinRadians += d;
+              targetTreeProgress = Math.min(1, treeSpinRadians / REQUIRED_RADIANS);
+              const pct = Math.round(targetTreeProgress * 100);
+              gestureEl.textContent = `第 1 步 · 旋转手指召唤圣诞树（${pct}%）`;
+              messageEl.textContent = `继续画圈，圣诞树正在一圈圈生长（${pct}%）`;
+              playSpiralSparkle(targetTreeProgress);
+              if (targetTreeProgress >= 1) setStage(1);
+            } else {
+              garlandSpinRadians += d;
+              targetGarlandProgress = Math.min(1, garlandSpinRadians / REQUIRED_RADIANS);
+              const pct = Math.round(targetGarlandProgress * 100);
+              gestureEl.textContent = `第 3 步 · 旋转手指缠绕花圈（${pct}%）`;
+              messageEl.textContent = `继续旋转手指，花圈正在逐圈缠绕（${pct}%）`;
+              playSpiralSparkle(targetGarlandProgress);
+              if (targetGarlandProgress >= 1) setStage(3);
+            }
+          }
+        }
+        prevSpinAngle = ang;
+      } else {
+        prevSpinAngle = null;
+      }
+    }
+    // 第 2 步：打响指手势（拇指 4 与中指 12 或食指 8 先捏合，再迅速弹开）
+    else if (stage === 1) {
+      const pinchMid = distance(lm[4], lm[12]) / palmScale;
+      const pinchIdx = distance(lm[4], lm[8]) / palmScale;
+      const minPinch = Math.min(pinchMid, pinchIdx);
+
+      if (minPinch < 0.36) {
+        snapPrimed = true;
+        snapPrimeTime = performance.now();
+        messageEl.textContent = '已蓄力捏合，现在快速弹开手指打响指！';
+      } else if (snapPrimed) {
+        const elapsed = performance.now() - snapPrimeTime;
+        if (elapsed > 900) {
+          snapPrimed = false; // 超时重置，防止误触发
+        } else if (minPinch > 0.68) {
+          snapPrimed = false;
+          playSnapStarSound();
+          setStage(2);
+        }
+      }
+    }
+    // 第 4 步：手掌完全摊开（需连续保持约 12 帧防抖）
+    else if (stage === 3) {
+      const thumbOpen = distance(lm[4], lm[17]) > palmScale * 0.95;
+      if (extended >= 4 && thumbOpen) {
+        openHoldFrames++;
+        messageEl.textContent = `保持手掌张开，小挂饰正在苏醒（${Math.min(100, Math.round(openHoldFrames / 12 * 100))}%）`;
+        if (openHoldFrames >= 12) {
+          playOrnamentsBloomSound();
+          setStage(4);
+        }
+      } else {
+        openHoldFrames = Math.max(0, openHoldFrames - 1);
+      }
+    }
+    // 第 5 步：手指轻点（食指指尖向下快速轻点动作，每点一次出现一个礼物）
+    else if (stage === 4) {
+      const now = performance.now();
+      const tipY = lm[8].y;
+      if (prevTipY !== null && now > tapCooldown) {
+        const dy = tipY - prevTipY; // 向下运动为正
+        if (dy > palmScale * 0.16) {
+          tapCooldown = now + 550; // 每次轻点冷却 0.55 秒，防止连点过快
+          addOneGift();
+        }
+      }
+      prevTipY = tipY;
+    }
+  }
+
+  async function startCamera(){
+    ensureAudio();
+    if(cameraOn){if(camera){camera.stop();camera=null}if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null}cameraOn=false;placeholder.style.display='flex';statusEl.textContent='CAMERA OFFLINE';cameraBtn.textContent='开启摄像头';handCtx.clearRect(0,0,handCanvas.width,handCanvas.height);return}
+    try{
+      if(!window.Hands||!window.Camera)throw new Error('MediaPipe 加载失败，请检查网络后刷新页面');
+      hands=new Hands({locateFile:(file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+      hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.7,minTrackingConfidence:.65});
+      hands.onResults(onResults);
+      camera=new Camera(video,{onFrame:async()=>{if(hands)await hands.send({image:video})},width:640,height:480});
+      await camera.start();cameraOn=true;placeholder.style.display='none';statusEl.textContent='CAMERA LIVE';cameraBtn.textContent='关闭摄像头';
+    }catch(err){console.error(err);statusEl.textContent='CAMERA ERROR';messageEl.textContent=err.message||'无法开启摄像头，请检查权限';}
+  }
+
+  cameraBtn.addEventListener('click',startCamera);
+  document.getElementById('reset-btn').addEventListener('click',()=>{
+    ensureAudio();
+    rotationTarget = 0;
+    setStage(0);
+    playTone(440, 0.25, 'sine', 0.05);
+  });
+
+  // 键盘调试快捷键：0 重置，1-4 跳到对应阶段，5 每次点出一个礼物
+  window.addEventListener('keydown', (e) => {
+    ensureAudio();
+    if (e.key === '0') setStage(0);
+    if (e.key === '1') { playSpiralSparkle(1); setStage(1); }
+    if (e.key === '2') { playSnapStarSound(); setStage(2); }
+    if (e.key === '3') { playSpiralSparkle(1); setStage(3); }
+    if (e.key === '4') { playOrnamentsBloomSound(); setStage(4); }
+    if (e.key === '5') {
+      if (stage < 4) setStage(4);
+      addOneGift();
+    }
+  });
+
+  window.addEventListener('resize',resize);
+  setStage(0);
+})();
+</script>
+</body>
+</html>
